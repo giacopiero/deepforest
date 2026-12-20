@@ -979,101 +979,209 @@ function swarmHold(src, on) {
   padHeld(11, swarm.src.size > 0);
 }
 function swarmRelease() { swarm.src.clear(); padHeld(11, false); }
-// ---------- Schermo TV: una fabbrica abbandonata che il bosco ricopre a tempo ----------
-// L'immagine della fabbrica è disegnata una volta (sempre uguale); sopra crescono rami e foglie.
-// Crescita: un po' col tempo, di più a ogni colpo di basso. Quando l'edificio è ricoperto, il bosco resta,
-// poi sfuma e ricresce con rami nuovi. Vento/medi = rami che ondeggiano, Swarm = più vento, Roar = disturbo del segnale.
-const V = {cv:null, g:null, bg:null, w:0, h:0, bass:0, mid:0, high:0, slowB:0, flash:0, glitch:0,
-           grow:0, hold:0, fade:1, segs:[], maxO:1, gen:1, osdL:'', osdR:''};
+// ---------- Schermo TV: fabbrica diroccata in 3D che il bosco divora ----------
+// Scena 3D disegnata in prospettiva su Canvas 2D (algoritmo del pittore: dal più lontano al più vicino).
+// La camera gira piano attorno all'edificio. La vegetazione cresce a tempo (di più sui colpi gravi):
+// rampicanti sui muri, alberi dai crolli e dai buchi del tetto, cespugli sul tetto, edera che pende dai bordi,
+// muschio che si allarga. Mentre cresce "mangia" l'edificio: cadono pannelli del tetto e pezzi di muro.
+// Quando è tutto ricoperto resta un po', poi sfuma e ricomincia con piante nuove.
+const V = {cv:null, g:null, w:0, h:0, bass:0, mid:0, high:0, slowB:0, flash:0, grow:0, hold:0, fade:1, gen:1,
+           scene:null, segs:[], maxO:1, sky:null, grain:null, vig:null, osdL:'', osdR:''};
 function vRand(sd) { let a = (sd * 2654435761) >>> 0 || 1; return () => { a ^= a << 13; a >>>= 0; a ^= a >> 17; a ^= a << 5; a >>>= 0; return a / 4294967296; }; }
-function drawFactory(w, h) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const g = c.getContext('2d'), R = vRand(11), gy = h * 0.86;
-  let gr = g.createLinearGradient(0, 0, 0, h);   // cielo coperto, verdastro
-  gr.addColorStop(0, '#7d877b'); gr.addColorStop(0.6, '#a4ab98'); gr.addColorStop(1, '#5d6256');
-  g.fillStyle = gr; g.fillRect(0, 0, w, h);
-  // ruota panoramica nella nebbia (Pripyat)
-  g.strokeStyle = 'rgba(70,78,70,.55)'; g.lineWidth = Math.max(1, w * 0.002);
-  const wx = w * 0.9, wy = h * 0.5, wr = h * 0.17;
-  g.beginPath(); g.arc(wx, wy, wr, 0, 7); g.stroke();
-  for (let i = 0; i < 16; i++) { const a = i / 16 * 6.283; g.beginPath(); g.moveTo(wx, wy); g.lineTo(wx + Math.cos(a) * wr, wy + Math.sin(a) * wr); g.stroke();
-    g.fillStyle = 'rgba(70,78,70,.55)'; g.fillRect(wx + Math.cos(a) * wr - wr * 0.06, wy + Math.sin(a) * wr, wr * 0.12, wr * 0.09); }
-  g.beginPath(); g.moveTo(wx - wr * 0.4, gy); g.lineTo(wx, wy); g.lineTo(wx + wr * 0.4, gy); g.stroke();
-  // bosco lontano
-  g.fillStyle = '#4c5a47';
-  g.beginPath(); g.moveTo(0, gy);
-  for (let x = 0; x <= w; x += w / 60) g.lineTo(x, gy - h * (0.07 + R() * 0.06));
-  g.lineTo(w, gy); g.fill();
-  // ciminiere a strisce sbiadite
-  for (const [cx, top, cw] of [[0.66, 0.06, 0.04], [0.73, 0.14, 0.032]]) {
-    const x0 = w * cx, wdt = w * cw, y0 = h * top;
-    g.fillStyle = '#7b7d74'; g.beginPath(); g.moveTo(x0 - wdt * 0.6, gy); g.lineTo(x0 - wdt * 0.4, y0); g.lineTo(x0 + wdt * 0.4, y0); g.lineTo(x0 + wdt * 0.6, gy); g.fill();
-    for (let k = 0; k < 4; k++) { g.fillStyle = k % 2 ? 'rgba(150,70,55,.55)' : 'rgba(210,205,190,.45)';
-      const yy = y0 + k * h * 0.035; g.fillRect(x0 - wdt * 0.42, yy, wdt * 0.84, h * 0.035); }
-  }
-  // edificio principale con tetto a shed, angolo sinistro crollato
-  const bx0 = w * 0.16, bx1 = w * 0.8, by = h * 0.44;
-  g.fillStyle = '#8a8b82';
-  g.beginPath(); g.moveTo(bx0, gy); g.lineTo(bx0, by + h * 0.12); g.lineTo(bx0 + w * 0.05, by + h * 0.05); g.lineTo(bx0 + w * 0.09, by + h * 0.09);
-  const teeth = 6, tw = (bx1 - (bx0 + w * 0.12)) / teeth;
-  g.lineTo(bx0 + w * 0.12, by);
-  for (let i = 0; i < teeth; i++) { const x = bx0 + w * 0.12 + i * tw; g.lineTo(x, by - h * 0.07); g.lineTo(x + tw, by); }
-  g.lineTo(bx1, gy); g.fill();
-  g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(bx0, by, (bx1 - bx0) * 0.3, gy - by);
-  // finestre: buie, rotte o senza vetro
-  const rows = 3, cols = 11, fx0 = bx0 + w * 0.04, fx1 = bx1 - w * 0.03, fy0 = by + h * 0.08, fy1 = gy - h * 0.08;
-  const fw = (fx1 - fx0) / cols, fh = (fy1 - fy0) / rows;
-  for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
-    const x = fx0 + i * fw + fw * 0.15, y = fy0 + j * fh + fh * 0.18, ww = fw * 0.7, hh = fh * 0.6;
-    if (i < 2 && j === 0) continue;   // parte crollata
-    const t = R();
-    g.fillStyle = t < 0.55 ? '#1c201b' : t < 0.8 ? '#3b4038' : '#5c6458'; g.fillRect(x, y, ww, hh);
-    if (t > 0.55) { g.fillStyle = '#1c201b'; g.beginPath(); g.moveTo(x, y + hh); g.lineTo(x + ww * R(), y + hh * R()); g.lineTo(x + ww, y + hh); g.fill(); }
-    g.fillStyle = 'rgba(110,55,25,.35)'; g.fillRect(x + ww * 0.3, y + hh, ww * 0.12, fh * 0.35 * R());   // colature di ruggine
-  }
-  // crepe
-  g.strokeStyle = 'rgba(30,32,28,.7)'; g.lineWidth = Math.max(1, w * 0.0015);
-  for (let k = 0; k < 7; k++) { let x = bx0 + R() * (bx1 - bx0), y = by + R() * (gy - by) * 0.5; g.beginPath(); g.moveTo(x, y);
-    for (let q = 0; q < 5; q++) { x += (R() - 0.5) * w * 0.03; y += R() * h * 0.05; g.lineTo(x, y); } g.stroke(); }
-  // terreno e macerie
-  g.fillStyle = '#3e4636'; g.fillRect(0, gy, w, h - gy);
-  for (let k = 0; k < 40; k++) { g.fillStyle = R() < 0.5 ? '#5a5d52' : '#4a4e43'; g.beginPath();
-    g.ellipse(R() * w, gy + R() * (h - gy), w * (0.005 + R() * 0.015), h * (0.004 + R() * 0.01), 0, 0, 7); g.fill(); }
-  // grana da foto
-  const id = g.getImageData(0, 0, w, h), d = id.data;
-  for (let i = 0; i < d.length; i += 4) { const n = (R() - 0.5) * 26; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
-  g.putImageData(id, 0, 0);
-  return c;
+const CAM = {};
+function camSetup(W, H, t) {
+  const yaw = 0.5 + Math.sin(t * 0.045) * 0.3, pitch = 0.3 + Math.sin(t * 0.031) * 0.05;
+  const c = {yaw, cy:Math.cos(yaw), sy:Math.sin(yaw), cp:Math.cos(pitch), sp:Math.sin(pitch),
+    tx:0, ty:10 + Math.sin(t * 0.07) * 0.5, tz:-2, d:58 - V.bass * 2.5, f:Math.min(H * 1.5, W * 0.85), cx:W * 0.5, cyS:H * 0.56};
+  c.cam = [c.tx + c.d * c.cp * c.sy, c.ty + c.d * c.sp, c.tz + c.d * c.cp * c.cy];   // posizione della camera nel mondo
+  Object.assign(CAM, c);
 }
-function buildVines(w, h, gen) {
-  const R = vRand(gen * 7919 + 3), segs = [], gy = h * 0.88;
-  function branch(x, y, ang, len, wid, depth, order) {
-    if (depth > 8 || len < h * 0.012 || segs.length > 1400) return;
-    const x2 = x + Math.cos(ang) * len, y2 = y + Math.sin(ang) * len;
-    segs.push({x, y, x2, y2, wid, order, depth, leaf:depth >= 3 && R() < 0.7, la:R() * 6.28, ls:0.6 + R() * 0.8, ph:R() * 6.28});
-    const n = depth < 2 ? 2 : (R() < 0.55 ? 2 : 1);
-    for (let i = 0; i < n; i++) {
-      const na = ang + (R() - 0.5) * 1.2 + (-Math.PI / 2 - ang) * 0.2;   // tendono verso l'alto
-      branch(x2, y2, na, len * (0.74 + R() * 0.18), wid * 0.72, depth + 1, order + 0.6 + R() * 0.8);
+function prj(x, y, z) {   // mondo → schermo: [x, y, distanza]
+  const C = CAM; x -= C.tx; y -= C.ty; z -= C.tz;
+  const x1 = x * C.cy - z * C.sy, z1 = x * C.sy + z * C.cy, y1 = y * C.cp - z1 * C.sp, z2 = y * C.sp + z1 * C.cp, zc = Math.max(0.5, C.d - z2);
+  return [C.cx + C.f * x1 / zc, C.cyS - C.f * y1 / zc, zc];
+}
+const FOG = [15, 21, 20], LIGHT = (() => { const l = [-0.55, 0.65, 0.5], n = Math.hypot(...l); return l.map(x => x / n); })();
+function col(c, z, k = 1, a = 1) {   // colore con luce e nebbia (più lontano = più nebbia)
+  const f = clamp((z - 35) / 110) * 0.85, L = k * (1 + V.flash * 0.7);
+  const r = c[0] * L * (1 - f) + FOG[0] * f, g = c[1] * L * (1 - f) + FOG[1] * f, b = c[2] * L * (1 - f) + FOG[2] * f;
+  return `rgba(${r | 0},${g | 0},${b | 0},${a})`;
+}
+const shade = n => 0.28 + 0.72 * Math.max(0, n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]);
+function buildScene() {   // l'edificio: sempre lo stesso (seme fisso)
+  const R = vRand(11), walls = [], panels = [], solids = [];
+  function wall(ox, oz, dx, dz, len, base, jag, lowFn) {
+    const K = Math.max(4, Math.round(len / 1.4)), top = [], drop = [], th = [];
+    for (let i = 0; i <= K; i++) {
+      const u = i / K * len; let h = base + (R() - 0.5) * jag;
+      if (R() < 0.15) h -= R() * base * 0.35;                       // brecce
+      if (lowFn) h = Math.min(h, lowFn(u));
+      top.push(Math.max(0.8, h)); drop.push(R() < 0.6 ? R() * base * 0.55 : 0); th.push(0.25 + R() * 0.7);
+    }
+    const win = [];
+    for (const [v0, v1] of [[2.6, 5], [6.8, 9.2], [11, 13.4], [15.2, 17.6], [19.2, 21]])
+      if (v1 < base - 0.6) for (let u = 1.4; u + 1.7 < len; u += 3) win.push([u, u + 1.7, v0, v1]);
+    const moss = [];
+    for (let i = 0; i < len / 1.6; i++) moss.push([R() * len, R() * base * 0.85, 0.7 + R() * 2.4, 0.05 + R() * 0.85]);
+    const stain = []; for (let i = 0; i < len / 1.2; i++) stain.push([R() * len, 0.3 + R() * 1.4, R() * 0.6 + 0.25]);
+    const rebar = []; for (let i = 0; i <= K; i++) if ((drop[i] > 2 || top[i] < base - 3) && R() < 0.6) for (let q = 0; q < 2; q++) rebar.push([i, (R() - 0.5) * 0.7, 0.4 + R() * 1.2, (R() - 0.5) * 0.5]);
+    walls.push({ox, oz, dx, dz, nx:-dz, nz:dx, len, base, K, top, drop, th, win, moss, stain, rebar});
+  }
+  // capannone principale: angolo anteriore sinistro crollato
+  wall(-18, 8, 1, 0, 30, 12, 2.6, u => u < 11 ? 1.5 + u * 0.55 + R() * 2.2 : 99);
+  wall(12, 8, 0, -1, 16, 12, 2.2);
+  wall(12, -8, -1, 0, 30, 12, 2.6);
+  wall(-18, -8, 0, 1, 16, 12, 2.6, u => u > 7 ? 12 - (u - 7) * 1.15 + R() * 1.5 : 99);
+  // torre di servizio, spezzata in cima
+  wall(14, 2, 1, 0, 8, 22, 3.5, u => 22 - u * 0.9);
+  wall(22, 2, 0, -1, 8, 22, 3.5, u => 15 + u * 0.6);
+  wall(22, -6, -1, 0, 8, 22, 3.5);
+  wall(14, -6, 0, 1, 8, 22, 3.5, u => 22 - u * 0.5);
+  // tetto a pannelli: alcuni già sfondati, altri cadranno quando il bosco cresce
+  for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) {
+    const x0 = -18 + i * 5, z0 = -8 + j * 16 / 3;
+    if (x0 < -8 && z0 > -1) continue;
+    const y = 11.4 + (R() - 0.5) * 0.4, sag = R() < 0.35 ? R() * 2.5 : 0;
+    panels.push({c:[[x0, y, z0], [x0 + 5, y - sag * 0.3, z0], [x0 + 5, y - sag, z0 + 16 / 3], [x0, y, z0 + 16 / 3]],
+      hole:R() < 0.22, th:0.3 + R() * 0.65, mz:R() * 0.5});
+  }
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+    const x0 = 14 + i * 4, z0 = -6 + j * 4;
+    if (i === 0 && j === 1) continue;
+    panels.push({c:[[x0, 15.5, z0], [x0 + 4, 15.5, z0], [x0 + 4, 15.5, z0 + 4], [x0, 15.5, z0 + 4]], hole:false, th:0.4 + R() * 0.5, mz:R() * 0.5});
+  }
+  // ciminiera a strisce, mozzata
+  const cx = -32, cz = -18, H = 36;
+  for (let s = 0; s < 8; s++) {
+    const a0 = s / 8 * 6.283, a1 = (s + 1) / 8 * 6.283, top = H - R() * 4;
+    for (let b = 0; b < 6; b++) {
+      const y0 = b / 6 * top, y1 = (b + 1) / 6 * top, r0 = 2 - y0 / H * 0.7, r1 = 2 - y1 / H * 0.7;
+      solids.push({c:[[cx + Math.cos(a0) * r0, y0, cz + Math.sin(a0) * r0], [cx + Math.cos(a1) * r0, y0, cz + Math.sin(a1) * r0],
+        [cx + Math.cos(a1) * r1, y1, cz + Math.sin(a1) * r1], [cx + Math.cos(a0) * r1, y1, cz + Math.sin(a0) * r1]],
+        n:[Math.cos((a0 + a1) / 2), 0, Math.sin((a0 + a1) / 2)], rgb:b >= 4 && b % 2 === 0 ? [120, 58, 46] : [96, 96, 90]});
     }
   }
-  for (let k = 0; k < 9; k++) branch((0.08 + R() * 0.84) * w, gy, -Math.PI / 2 + (R() - 0.5) * 0.7, h * (0.1 + R() * 0.07), Math.max(1.5, w * (0.004 + R() * 0.004)), 0, R() * 1.5);
-  segs.sort((a, b) => a.order - b.order);
-  V.maxO = segs.length ? segs[segs.length - 1].order + 1 : 1;
+  // macerie: piramidi basse attorno al crollo e lungo i muri
+  for (let k = 0; k < 34; k++) {
+    const inCol = k < 20, x = inCol ? -18 + R() * 12 : -22 + R() * 46, z = inCol ? 1 + R() * 10 : (R() < 0.5 ? 9 + R() * 5 : -9 - R() * 5);
+    const s = 0.5 + R() * (inCol ? 2.2 : 1.2), h = s * (0.25 + R() * 0.45), ap = [x + (R() - 0.5) * s * 0.5, h, z + (R() - 0.5) * s * 0.5];
+    const j = () => (R() - 0.5) * s * 0.8, bs = [[x - s + j(), 0, z - s + j()], [x + s + j(), 0, z - s + j()], [x + s + j(), 0, z + s + j()], [x - s + j(), 0, z + s + j()]];
+    for (let q = 0; q < 4; q++) {
+      const a = bs[q], b = bs[(q + 1) % 4], e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [ap[0] - a[0], ap[1] - a[1], ap[2] - a[2]];
+      let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+      const nl = Math.hypot(...n) || 1; n = n.map(x => -x / nl); if (n[1] < 0) n = n.map(x => -x);
+      solids.push({c:[a, b, ap], n, rgb:[62, 60, 55]});
+    }
+  }
+  // sagoma del bosco lontano e della ruota panoramica (sfondo, si sposta un po' con la camera)
+  const far = []; for (let i = 0; i <= 80; i++) far.push(0.1 + R() * 0.08 + (R() < 0.1 ? R() * 0.08 : 0));
+  return {walls, panels, solids, far, chim:[cx, H, cz]};
+}
+function topAt(w, u, E) {   // altezza del muro nel punto u, con i crolli già avvenuti
+  const x = clamp(u / w.len) * w.K, i = Math.min(w.K - 1, Math.floor(x)), f = x - i;
+  const h = j => w.top[j] - w.drop[j] * clamp((E - w.th[j]) * 5);
+  return h(i) * (1 - f) + h(i + 1) * f;
+}
+const wp = (w, u, v, off) => [w.ox + w.dx * u + w.nx * off, v, w.oz + w.dz * u + w.nz * off];
+function buildVeg(sc, gen) {   // la vegetazione: nuova a ogni ciclo
+  const R = vRand(gen * 7919 + 3), segs = [], MAX = 3600;
+  const leaf = s => ({s, c:Math.floor(R() * 3), ph:R() * 6.28});
+  const add = (a, b, wid, o, k, lf) => { if (segs.length < MAX) segs.push({a, b, wid, o, k, lf}); };
+  // rampicanti che salgono sui muri (all'esterno)
+  for (const w of sc.walls) {
+    const roots = Math.round(w.len / 2.6);
+    for (let r = 0; r < roots; r++) {
+      const stack = [[R() * w.len, 0, Math.PI / 2 + (R() - 0.5) * 0.6, R() * 3, 0.1 + R() * 0.07, 0]];
+      while (stack.length && segs.length < MAX) {
+        let [u, v, ang, o, wd, n] = stack.pop();
+        for (let st = 0; st < 30; st++) {
+          const L = 0.6 + R() * 0.7;
+          ang += (R() - 0.5) * 0.8 + (Math.PI / 2 - ang) * 0.12;
+          const u2 = clamp(u + Math.cos(ang) * L, 0, w.len), v2 = v + Math.sin(ang) * L;
+          if (v2 > topAt(w, u2, 0) - 0.2) break;
+          add(wp(w, u, v, 0.15), wp(w, u2, v2, 0.15), wd, o, 'v', R() < 0.7 ? leaf(0.3 + R() * 0.35) : null);
+          u = u2; v = v2; o += 0.3 + R() * 0.25; wd *= 0.97;
+          if (R() < 0.2 && n < 3) stack.push([u, v, ang + (R() < 0.5 ? 1 : -1), o, wd * 0.8, n + 1]);
+        }
+      }
+    }
+  }
+  // edera che pende dai bordi in cima ai muri
+  for (const w of sc.walls) for (let r = 0; r < Math.round(w.len / 3); r++) {
+    let u = R() * w.len, v = topAt(w, u, 0) - 0.1, ang = -Math.PI / 2 + (R() - 0.5) * 0.5, o = 7 + R() * 8;
+    const steps = 5 + Math.floor(R() * 12);
+    for (let st = 0; st < steps; st++) {
+      const L = 0.5 + R() * 0.6; ang += (R() - 0.5) * 0.5 + (-Math.PI / 2 - ang) * 0.3;
+      const u2 = clamp(u + Math.cos(ang) * L, 0, w.len), v2 = Math.max(0.2, v + Math.sin(ang) * L);
+      add(wp(w, u, v, 0.2), wp(w, u2, v2, 0.2), 0.06, o, 'v', leaf(0.3 + R() * 0.3));
+      u = u2; v = v2; o += 0.3;
+    }
+  }
+  // alberi e cespugli in 3D
+  function tree(x, y, z, sc2, o0, maxD) {
+    function br(p, d, len, wid, depth, o) {
+      if (depth > maxD || segs.length >= MAX) return;
+      const q = [p[0] + d[0] * len, p[1] + d[1] * len, p[2] + d[2] * len];
+      add(p, q, wid, o, depth < 2 ? 't' : 'b', depth >= maxD - 1 && R() < 0.9 ? leaf((0.55 + R() * 0.7) * Math.max(0.6, sc2)) : null);
+      const n = depth === 0 ? 1 : depth < 3 ? 2 + (R() < 0.45 ? 1 : 0) : 2;
+      for (let i = 0; i < n; i++) {
+        let nd = [d[0] + (R() - 0.5) * 1.2, d[1] + 0.3 + (R() - 0.3) * 0.5, d[2] + (R() - 0.5) * 1.2];
+        const l = Math.hypot(...nd); nd = nd.map(c => c / l);
+        br(q, nd, len * (0.7 + R() * 0.16), wid * 0.66, depth + 1, o + 0.7 + R() * 0.6);
+      }
+    }
+    br([x, y, z], [0, 1, 0], 3.2 * sc2, 0.32 * sc2, 0, o0);
+  }
+  for (const p of sc.panels) if (p.hole) { const c = p.c; tree((c[0][0] + c[2][0]) / 2, 0, (c[0][2] + c[2][2]) / 2, 1.5 + R() * 0.5, 1 + R() * 3, 6); }
+  for (const w of sc.walls) for (let q = 0; q < w.len / 4; q++) { const u = R() * w.len, p0 = wp(w, u, 0, 0.8 + R() * 1.5); tree(p0[0], 0, p0[2], 0.45 + R() * 0.3, R() * 5, 4); }
+  for (let k = 0; k < 3; k++) tree(-16 + R() * 7, 0, 2 + R() * 6, 1.1 + R() * 0.5, 1 + R() * 3, 6);          // dal crollo
+  for (let k = 0; k < 10; k++) {                                                                              // attorno
+    let x, z; do { x = -45 + R() * 80; z = -35 + R() * 55; } while (x > -20 && x < 25 && z > -10 && z < 11);
+    tree(x, 0, z, 1 + R() * 0.7, R() * 6, 6);
+  }
+  for (let k = 0; k < 2; k++) tree(-24 + R() * 40, 0, 22 + R() * 10, 1.3 + R() * 0.5, R() * 3, 6);         // in primo piano
+  for (const p of sc.panels) if (!p.hole) for (let q = 0; q < 1 + (R() < 0.5); q++) {                                                     // cespugli sul tetto
+    const c = p.c, t = R(), s2 = R();
+    tree(c[0][0] + 0.5 + t * 4, c[0][1], c[0][2] + 0.5 + s2 * 3.5, 0.4 + R() * 0.35, 3 + R() * 9, 5);
+  }
+  segs.sort((a, b) => a.o - b.o);
+  V.maxO = segs.length ? segs[segs.length - 1].o + 1 : 1;
   return segs;
+}
+function makeOverlays(W, H) {
+  const R = vRand(5);
+  const sky = document.createElement('canvas'); sky.width = W; sky.height = H;
+  let g = sky.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, H);
+  gr.addColorStop(0, '#06090b'); gr.addColorStop(0.55, '#18221f'); gr.addColorStop(1, '#222c28');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  gr = g.createRadialGradient(W * 0.22, H * 0.18, 0, W * 0.22, H * 0.18, H * 0.5);   // luna velata
+  gr.addColorStop(0, 'rgba(170,190,180,.22)'); gr.addColorStop(0.15, 'rgba(120,140,130,.08)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  const grain = document.createElement('canvas'); grain.width = grain.height = 256;
+  g = grain.getContext('2d'); const id = g.createImageData(256, 256);
+  for (let i = 0; i < id.data.length; i += 4) { const v = R() * 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = v; id.data[i + 3] = 255; }
+  g.putImageData(id, 0, 0);
+  const vig = document.createElement('canvas'); vig.width = W; vig.height = H;
+  g = vig.getContext('2d'); gr = g.createRadialGradient(W / 2, H / 2, H * 0.25, W / 2, H / 2, Math.hypot(W, H) * 0.6);
+  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.6)'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  V.sky = sky; V.grain = grain; V.vig = vig;
 }
 function initViz() {
   const cv = $('#viz'), g = cv.getContext('2d');
   if (!g) { $('#osd-r').textContent = 'NO SIGNAL'; return; }
+  V.scene = buildScene(); V.segs = buildVeg(V.scene, V.gen);
   const fit = () => { const rr = Math.min(1.5, devicePixelRatio || 1);
     const w = Math.max(2, Math.round(cv.clientWidth * rr)), h = Math.max(2, Math.round(cv.clientHeight * rr));
     if (w === V.w && h === V.h) return;
-    cv.width = V.w = w; cv.height = V.h = h; V.bg = drawFactory(w, h); V.segs = buildVines(w, h, V.gen); };
+    cv.width = V.w = w; cv.height = V.h = h; makeOverlays(w, h); };
   new ResizeObserver(fit).observe(cv); fit();
   V.cv = cv; V.g = g;
 }
+const LEAF = [[36, 60, 30], [52, 78, 36], [30, 48, 28]], MOSS = [36, 56, 30];
+function polyFill(g, pts, style) { g.fillStyle = style; g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]); g.closePath(); g.fill(); }
 function updateViz(dt, now) {
-  const g = V.g; if (!g || !V.bg || document.hidden) return;
+  const g = V.g; if (!g || !V.sky || document.hidden) return;
+  const tStart = performance.now();
   let b = 0, m = 0, h = 0;
   if (N.an && ctx.state === 'running') {
     if (!V.buf) V.buf = new Uint8Array(N.an.frequencyBinCount);
@@ -1084,43 +1192,125 @@ function updateViz(dt, now) {
   }
   const k = tau => 1 - Math.exp(-dt / tau);
   V.bass += (b - V.bass) * k(b > V.bass ? 0.02 : 0.15); V.mid += (m - V.mid) * k(0.12); V.high += (h - V.high) * k(0.08);
-  const onset = b - V.slowB > 0.07 && b > 0.2 && V.flash < 0.5;
+  const onset = b - V.slowB > 0.07 && b > 0.2 && V.flash < 0.3;
   V.slowB += (b - V.slowB) * k(0.3);
-  if (onset) V.flash = 1;
-  V.flash *= Math.exp(-dt / 0.15);
+  if (onset && Math.random() < 0.5) V.flash = 1;   // lampo lontano su alcuni colpi
+  V.flash *= Math.exp(-dt / 0.09);
   const playing = document.body.classList.contains('running');
-  // crescita a tempo: lenta da sola, a scatti sui colpi
-  if (V.grow < 1) { V.grow = Math.min(1, V.grow + dt * (playing ? 0.004 + 0.02 * V.mid : 0.0015) + (onset ? 0.012 : 0)); V.fade = Math.min(1, V.fade + dt); }
-  else if ((V.hold += dt) > 14) {   // ricoperto: resta un po', poi sfuma e ricresce con rami nuovi
-    V.fade -= dt / 5;
-    if (V.fade <= 0) { V.gen++; V.segs = buildVines(V.w, V.h, V.gen); V.grow = 0; V.hold = 0; V.fade = 0; }
+  if (V.grow < 1) { V.grow = Math.min(1, V.grow + dt * (playing ? 0.0035 + 0.018 * V.mid : 0.0012) + (onset ? 0.01 : 0)); V.fade = Math.min(1, V.fade + dt); }
+  else if ((V.hold += dt) > 16) {
+    V.fade -= dt / 6;
+    if (V.fade <= 0) { V.gen++; V.segs = buildVeg(V.scene, V.gen); V.grow = 0; V.hold = 0; V.fade = 0; }
   }
-  const W = V.w, H = V.h, t = now / 1000;
-  g.globalAlpha = 1; g.drawImage(V.bg, 0, 0);
-  // rami e foglie
-  const G = V.grow * V.maxO, sway = (0.4 + V.mid * 3 + swarm.cur * 6) * H * 0.002;
-  g.globalAlpha = Math.max(0, V.fade); g.lineCap = 'round';
-  for (const sg of V.segs) {
-    if (sg.order > G) break;
-    const fr = Math.min(1, G - sg.order), sx = Math.sin(t * 1.3 + sg.ph) * sway * sg.depth;
-    const x2 = sg.x + (sg.x2 - sg.x) * fr + sx, y2 = sg.y + (sg.y2 - sg.y) * fr;
-    g.strokeStyle = sg.depth < 3 ? '#3a2e20' : sg.depth < 6 ? '#3f4a22' : '#4f6b2a';
-    g.lineWidth = Math.max(0.6, sg.wid); g.beginPath(); g.moveTo(sg.x + Math.sin(t * 1.3 + sg.ph - 0.3) * sway * (sg.depth - 1 > 0 ? sg.depth - 1 : 0), sg.y); g.lineTo(x2, y2); g.stroke();
-    if (sg.leaf && fr >= 1) {
-      const ls = H * 0.012 * sg.ls * (1 + V.high * 0.8);
-      g.fillStyle = sg.depth % 2 ? '#6f9a32' : '#8fbf4a';
-      g.beginPath(); g.ellipse(x2, y2, ls, ls * 0.5, sg.la + Math.sin(t * 2 + sg.ph) * 0.3, 0, 7); g.fill();
+  const W = V.w, H = V.h, t = now / 1000, sc = V.scene, E = V.grow, G = V.grow * V.maxO, fa = Math.max(0, V.fade);
+  camSetup(W, H, t);
+  const C = CAM;
+  // cielo, nebbia, bosco lontano, ruota panoramica
+  g.globalAlpha = 1; g.drawImage(V.sky, 0, 0);
+  const hz = prj(C.tx - C.sy * 400, 0, C.tz - C.cy * 400)[1], sh = -C.yaw * W * 0.35;
+  g.fillStyle = col([26, 34, 31], 999);
+  g.beginPath(); g.moveTo(0, hz);
+  sc.far.forEach((v, i) => g.lineTo(((i / 80) * W * 1.4 + sh) % (W * 1.4) - W * 0.2, hz - v * H * 0.5));
+  g.lineTo(W, hz); g.closePath(); g.fill();
+  g.strokeStyle = 'rgba(40,52,48,.8)'; g.lineWidth = Math.max(1, W * 0.0018);
+  const wx = W * 0.95 + sh * 0.5, wy = hz - H * 0.2, wr = H * 0.15;
+  g.beginPath(); g.arc(wx, wy, wr, 0, 7); g.stroke();
+  for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283 + t * 0.01; g.beginPath(); g.moveTo(wx, wy); g.lineTo(wx + Math.cos(a) * wr, wy + Math.sin(a) * wr); g.stroke(); }
+  g.beginPath(); g.moveTo(wx - wr * 0.45, hz); g.lineTo(wx, wy); g.lineTo(wx + wr * 0.45, hz); g.stroke();
+  let gr = g.createLinearGradient(0, hz, 0, H); gr.addColorStop(0, col([22, 30, 27], 999)); gr.addColorStop(1, '#070a09');
+  g.fillStyle = gr; g.fillRect(0, hz, W, H - hz);
+  // elementi 3D da ordinare per distanza
+  const items = [];
+  for (const w of sc.walls) {
+    const pts = [[0, 0], [w.len, 0]];
+    for (let i = w.K; i >= 0; i--) pts.push([i / w.K * w.len, topAt(w, i / w.K * w.len, E)]);
+    const pr = pts.map(([u, v]) => prj(...wp(w, u, v, 0)));
+    const mid = wp(w, w.len / 2, w.base / 3, 0), out = (C.cam[0] - mid[0]) * w.nx + (C.cam[2] - mid[2]) * w.nz > 0;
+    items.push({z:pr.reduce((s, p) => s + p[2], 0) / pr.length + 0.3, t:0, w, pr, out});
+  }
+  for (const p of sc.panels) {
+    if (p.hole || E > p.th) continue;
+    const pr = p.c.map(c => prj(...c)); items.push({z:pr.reduce((s, q) => s + q[2], 0) / 4 + 0.2, t:1, p, pr});
+  }
+  for (const s of sc.solids) { const pr = s.c.map(c => prj(...c)); items.push({z:pr.reduce((a, q) => a + q[2], 0) / pr.length, t:2, s, pr}); }
+  const lod = V.lod || 1; let si = 0;
+  for (const s of V.segs) {
+    if (s.o > G) break;
+    if (lod > 1 && s.k === 'v' && (si++ % lod)) continue;   // dispositivo lento: meno tralci
+    const pa = prj(...s.a), pb = prj(...s.b); items.push({z:(pa[2] + pb[2]) / 2 - 0.4, t:3, s, pa, pb, fr:Math.min(1, G - s.o)});
+  }
+  items.sort((a, b) => b.z - a.z);
+  const sway = (0.4 + V.mid * 3 + swarm.cur * 6) * H * 0.0015;
+  g.lineCap = 'round';
+  for (const it of items) {
+    if (it.t === 0) {   // muro: esterno illuminato con finestre e muschio, interno buio
+      const w = it.w, n = [w.nx, 0, w.nz];
+      polyFill(g, it.pr, col(it.out ? [92, 92, 84] : [36, 37, 34], it.z, it.out ? shade(n) : 0.6));
+      g.lineWidth = Math.max(0.5, 0.05 * C.f / it.z); g.strokeStyle = col([52, 34, 24], it.z, 0.9);
+      for (const [i, du, hh, dz] of w.rebar) {       // ferri d'armatura che spuntano dai crolli
+        const u = i / w.K * w.len, y = topAt(w, u, E), a = prj(...wp(w, u, y, 0)), b = prj(...wp(w, u + du, y + hh, dz));
+        g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+      }
+      if (!it.out) continue;
+      { const lim = Math.min(3, w.base);              // base scura e umida
+        const bp = [[0, 0], [w.len, 0], [w.len, lim], [0, lim]].map(([u, y]) => prj(...wp(w, u, Math.min(y, topAt(w, u, E)), 0.01)));
+        polyFill(g, bp, col([20, 24, 20], it.z, 1, 0.5)); }
+      for (const [u, wd, a] of w.stain) {              // colature di ruggine e sporco dall'alto
+        const y0 = topAt(w, u, E), y1 = y0 * (0.15 + a * 0.5);
+        polyFill(g, [[u, y0], [u + wd, y0], [u + wd * 0.6, y1], [u + wd * 0.4, y1]].map(([uu, y]) => prj(...wp(w, Math.min(uu, w.len), y, 0.01))),
+          col(a > 0.6 ? [60, 34, 20] : [14, 16, 14], it.z, 1, 0.35 + a * 0.3));
+      }
+      for (const [u0, u1, v0, v1] of w.win) {
+        if (v1 > topAt(w, (u0 + u1) / 2, E) - 0.3) continue;
+        polyFill(g, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(([u, v]) => prj(...wp(w, u, v, 0.02))), col([7, 9, 8], it.z));
+      }
+      for (const [u, v, r, th] of w.moss) {
+        const a = clamp((E - th) * 2.5) * 0.85 * fa; if (a <= 0.02 || v > topAt(w, u, E)) continue;
+        const pts = []; for (let q = 0; q < 8; q++) { const an = q / 8 * 6.283; pts.push(prj(...wp(w, clamp(u + Math.cos(an) * r, 0, w.len), Math.max(0, Math.min(topAt(w, u, E), v + Math.sin(an) * r * 0.7)), 0.05))); }
+        polyFill(g, pts, col(MOSS, it.z, shade(n), a));
+      }
+    } else if (it.t === 1) {   // pannello del tetto, sempre più coperto di muschio
+      const p = it.p, mz = clamp(E * 1.3 - p.mz) * fa;
+      const c0 = [84, 84, 78], cc = [c0[0] + (MOSS[0] - c0[0]) * mz, c0[1] + (MOSS[1] - c0[1]) * mz, c0[2] + (MOSS[2] - c0[2]) * mz];
+      polyFill(g, it.pr, col(cc, it.z, shade([0, 1, 0]) * 0.9));
+    } else if (it.t === 2) {
+      polyFill(g, it.pr, col(it.s.rgb, it.z, shade(it.s.n)));
+    } else {   // ramo / tralcio con la sua foglia
+      const s = it.s, fr = it.fr, hy = s.b[1] / 20, sx = Math.sin(t * 1.3 + s.a[1] * 0.3 + s.a[0] * 0.1) * sway * hy;
+      const x2 = it.pa[0] + (it.pb[0] - it.pa[0]) * fr + sx, y2 = it.pa[1] + (it.pb[1] - it.pa[1]) * fr;
+      g.globalAlpha = fa;
+      g.strokeStyle = col(s.k === 't' ? [36, 30, 24] : s.k === 'b' ? [40, 40, 28] : [32, 46, 26], it.z);
+      g.lineWidth = Math.max(0.5, s.wid * C.f / it.z);
+      g.beginPath(); g.moveTo(it.pa[0] + Math.sin(t * 1.3 + s.a[1] * 0.3 + s.a[0] * 0.1) * sway * (s.a[1] / 20), it.pa[1]); g.lineTo(x2, y2); g.stroke();
+      if (s.lf && fr >= 1) {
+        const r = Math.max(0.8, s.lf.s * 0.85 * C.f / it.z * (1 + V.high * 0.6));
+        g.fillStyle = col(LEAF[s.lf.c], it.z, 0.9);
+        g.beginPath(); g.ellipse(x2, y2, r, r * 0.6, s.lf.ph + Math.sin(t * 1.7 + s.lf.ph) * 0.3, 0, 7); g.fill();
+      }
+      g.globalAlpha = 1;
     }
   }
-  g.globalAlpha = 1;
-  if (V.flash > 0.02) { g.fillStyle = `rgba(160,230,90,${V.flash * 0.12})`; g.fillRect(0, 0, W, H); }   // bagliore sul colpo
-  // Roar: disturbo del segnale (bande che scivolano)
-  const pushing = typeof push !== 'undefined' && push.src.size > 0;
-  const glitch = pushing ? 0.3 + 0.6 * V.bass : 0;
+  { const y0 = prj(C.tx, 4, C.tz)[1], y1 = prj(C.tx, 0, C.tz + 10)[1], gf = g.createLinearGradient(0, y0, 0, y1);
+    gf.addColorStop(0, 'rgba(40,52,48,0)'); gf.addColorStop(1, `rgba(40,52,48,${0.35 + Math.sin(t * 0.2) * 0.08})`);
+    g.fillStyle = gf; g.fillRect(0, y0, W, H - y0); }
+  // luce rossa di segnalazione sulla ciminiera
+  const cl = prj(sc.chim[0], sc.chim[1] - 2.5, sc.chim[2]), bl = 0.5 + 0.5 * Math.sin(t * 2.2);
+  g.fillStyle = `rgba(220,40,30,${0.25 + bl * 0.6})`; g.beginPath(); g.arc(cl[0], cl[1], Math.max(1.2, 0.5 * C.f / cl[2]), 0, 7); g.fill();
+  // lampo, vignettatura, grana
+  if (V.flash > 0.02) { g.fillStyle = `rgba(190,205,215,${V.flash * 0.18})`; g.fillRect(0, 0, W, H); }
+  g.drawImage(V.vig, 0, 0);
+  g.globalAlpha = 0.07; g.globalCompositeOperation = 'overlay';
+  const ox = Math.random() * 256, oy = Math.random() * 256;
+  for (let x = -ox; x < W; x += 256) for (let y = -oy; y < H; y += 256) g.drawImage(V.grain, x, y);
+  g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+  // Roar: disturbo del segnale
+  const pushing = typeof push !== 'undefined' && push.src.size > 0, glitch = pushing ? 0.3 + 0.6 * V.bass : 0;
   if (glitch > 0.05) for (let i = 0; i < 6; i++) {
     const y = Math.random() * H, hh = H * (0.02 + Math.random() * 0.06), dx = (Math.random() - 0.5) * W * 0.1 * glitch;
     g.drawImage(V.cv, 0, y, W, hh, dx, y, W, hh);
   }
+  V.cost = (V.cost || 0) * 0.95 + (performance.now() - tStart) * 0.05;   // livello di dettaglio automatico
+  if (V.cost > 9 && (V.lod || 1) < 3) { V.lod = (V.lod || 1) + 1; V.cost = 5; }
   const L = playing ? '▶ PLAY' : '■ STOP', Rt = 'PRIPYAT · CH 04';
   if (L !== V.osdL) $('#osd-l').textContent = V.osdL = L;
   if (Rt !== V.osdR) $('#osd-r').textContent = V.osdR = Rt;
