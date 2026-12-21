@@ -98,7 +98,7 @@
       box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 3px 0 #0a0a0c}
   .tv .scr{position:relative;width:100%;height:100%;overflow:hidden;background:#000;border-radius:18px / 24px;
       box-shadow:inset 0 0 0 2px #0a0a0c}
-  .tv canvas{display:block;width:100%;height:100%;filter:blur(1.6px) saturate(.8) contrast(1.1) brightness(1.05)}   /* immagine morbida da vecchio televisore */
+  .tv canvas{display:block;width:100%;height:100%}
   .tv .scr::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
       background:linear-gradient(135deg,rgba(255,255,255,.09),transparent 35%);box-shadow:inset 0 0 22px rgba(0,0,0,.85)}
   .tv .osd{position:absolute;top:9px;left:14px;z-index:1;font:700 12px var(--f-osd);letter-spacing:1px;color:#fff;
@@ -1025,22 +1025,25 @@ function col(c, z, k = 1, a = 1) { const q = colA(c, z, k); return `rgba(${q[0] 
 const shade = n => 0.38 + 0.62 * Math.max(0, n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]);
 function buildScene() {   // la centrale: sempre la stessa (seme fisso)
   const R = vRand(11), walls = [], panels = [], solids = [], lines = [];
-  function wall(ox, oz, dx, dz, len, base, jag, lowFn) {
+  function wall(ox, oz, dx, dz, len, base, jag, lowFn, opt = {}) {
     const K = Math.max(4, Math.round(len / 1.4)), top = [], drop = [], th = [];
     for (let i = 0; i <= K; i++) {
       const u = i / K * len; let h = base + (R() - 0.5) * jag;
-      if (R() < 0.15) h -= R() * base * 0.25;                       // brecce
+      if (R() < (opt.br ?? 0.15)) h -= R() * Math.min(base, 14) * 0.25;   // brecce
       if (lowFn) h = Math.min(h, lowFn(u));
-      top.push(Math.max(0.8, h)); drop.push(R() < 0.6 ? R() * Math.min(base, 14) * 0.55 : 0); th.push(0.25 + R() * 0.7);
+      top.push(Math.max(0.8, h)); drop.push(R() < (opt.drop ?? 0.6) ? R() * Math.min(base, 14) * 0.55 : 0); th.push(0.25 + R() * 0.7);
     }
-    const win = [];
-    for (let v0 = 2.6; v0 + 2.4 < base - 0.6; v0 += 4.2)            // file di finestre a nastro, tipiche dei blocchi sovietici
+    const win = [], rows = [], fl = opt.floor;
+    if (fl) {                                                        // condominio: una finestra per stanza, piano per piano
+      for (let v0 = 1.3; v0 + fl * 0.5 < base - 1; v0 += fl) rows.push([v0, v0 + fl * 0.5]);
+      for (const [v0, v1] of rows) for (let u = 1; u + 1.4 < len - 0.6; u += 2.6) win.push([u, u + 1.4, v0, v1]);
+    } else for (let v0 = 2.6; v0 + 2.4 < base - 0.6; v0 += 4.2)     // file di finestre a nastro della centrale
       for (let u = 1.2; u + 2.2 < len; u += 3.2) win.push([u, u + 2.2, v0, v0 + 2.4]);
     const moss = [];
     for (let i = 0; i < len / 1.6; i++) moss.push([R() * len, R() * Math.min(base, 16) * 0.85, 0.7 + R() * 2.4, 0.05 + R() * 0.85]);
     const stain = []; for (let i = 0; i < len / 1.2; i++) stain.push([R() * len, 0.3 + R() * 1.4, R() * 0.6 + 0.25]);
     const rebar = []; for (let i = 0; i <= K; i++) if ((drop[i] > 2 || top[i] < base - 3) && R() < 0.6) for (let q = 0; q < 2; q++) rebar.push([i, (R() - 0.5) * 0.7, 0.4 + R() * 1.2, (R() - 0.5) * 0.5]);
-    walls.push({ox, oz, dx, dz, nx:-dz, nz:dx, len, base, K, top, drop, th, win, moss, stain, rebar});
+    walls.push({ox, oz, dx, dz, nx:-dz, nz:dx, len, base, K, top, drop, th, win, rows, moss, stain, rebar, rgb:opt.rgb || [92, 92, 84]});
   }
   // sala turbine: lunga e bassa, angolo anteriore sinistro crollato
   wall(-34, 14, 1, 0, 50, 13, 2.2, u => u < 12 ? 1.5 + u * 0.6 + R() * 2.2 : 99);
@@ -1052,21 +1055,26 @@ function buildScene() {   // la centrale: sempre la stessa (seme fisso)
   wall(10, 3.5, 0, -1, 15.5, 30, 2.5);
   wall(10, -12, -1, 0, 22, 30, 3.5, u => u > 11 ? 30 - (u - 11) * 1.6 + R() * 3 : 99);
   wall(-12, -12, 0, 1, 15.5, 30, 3.5, u => u < 9 ? 12.4 + u * 1.9 + R() * 2 : 99);
-  // condomini di Pripyat sullo sfondo: blocchi a pannelli con le file di finestre
+  // il quartiere: condomini sovietici a pannelli (barre da 5 e 9 piani, torri da 16) attorno alla centrale
   const boxes = [];
   function block(ox, oz, ang, len, dep, h) {
     const a = [Math.cos(ang), Math.sin(ang)], q = [-a[1], a[0]];
     const c = [[ox, oz], [ox + a[0] * len, oz + a[1] * len]]; c.push([c[1][0] - q[0] * dep, c[1][1] - q[1] * dep], [ox - q[0] * dep, oz - q[1] * dep]);
-    wall(c[0][0], c[0][1], a[0], a[1], len, h, 0.6); wall(c[1][0], c[1][1], -q[0], -q[1], dep, h, 0.6);
-    wall(c[2][0], c[2][1], -a[0], -a[1], len, h, 0.6); wall(c[3][0], c[3][1], q[0], q[1], dep, h, 0.6);
+    const o = {floor:3, drop:0.25, br:0.05, rgb:R() < 0.5 ? [118, 116, 106] : [104, 104, 98]};
+    wall(c[0][0], c[0][1], a[0], a[1], len, h, 0.5, null, o); wall(c[1][0], c[1][1], -q[0], -q[1], dep, h, 0.5, null, o);
+    wall(c[2][0], c[2][1], -a[0], -a[1], len, h, 0.5, null, o); wall(c[3][0], c[3][1], q[0], q[1], dep, h, 0.5, null, o);
     const y = h - 0.5;
     for (let i = 0; i < 3; i++) { const k0 = i / 3, k1 = (i + 1) / 3, P = (k, m) => [c[0][0] + a[0] * len * k - q[0] * dep * m, y, c[0][1] + a[1] * len * k - q[1] * dep * m];
       panels.push({c:[P(k0, 0), P(k1, 0), P(k1, 1), P(k0, 1)], hole:false, th:0.75 + R() * 0.3, mz:R() * 0.5}); }
     boxes.push(c);
   }
-  block(-112, -14, -0.5, 38, 10, 32);
-  block(-92, -62, -0.5, 30, 10, 42);
-  block(52, -70, -0.5, 34, 10, 30);
+  const PI2 = Math.PI / 2;
+  for (const [x, z, a, l, d, h] of [
+    [-30, -40, 0, 36, 11, 28],   [-14, -74, 0, 44, 11, 28],    [-56, -70, 0, 30, 11, 16],   // dietro il reattore
+    [-84, -40, 0, 30, 11, 16],   [-80, -78, 0, 15, 15, 49],   [-112, -46, PI2, 30, 11, 28], // a sinistra
+    [-62, 34, -PI2, 28, 11, 16], [-96, 24, 0, 15, 15, 49],                                  // a sinistra, più vicino
+    [58, -14, 0, 15, 15, 49],    [60, -48, 0, 40, 11, 28],    [12, -112, 0, 50, 11, 28],   // a destra e in fondo
+    [50, 22, -PI2, 30, 11, 16]]) block(x, z, a, l, d, h);
   // tetti a pannelli: alcuni già sfondati, altri cadranno quando il bosco cresce
   for (let i = 0; i < 10; i++) for (let j = 0; j < 2; j++) {
     const x0 = -34 + i * 5, z0 = 4 + j * 5;
@@ -1109,7 +1117,7 @@ function buildScene() {   // la centrale: sempre la stessa (seme fisso)
     lines.push({L, rgb:[120, 124, 118], c:[x, 12, z]});
     return [tip(-0.93), tip(0.93), [x, 24, z]];
   }
-  for (const [x0, z0, ddx, ddz, n] of [[30, -24, 0.2, -1, 4], [-44, -6, -0.75, -1, 5]]) {
+  for (const [x0, z0, ddx, ddz, n] of [[30, -24, 0.2, -1, 4], [-44, -6, -1, -0.25, 3]]) {
     const l = Math.hypot(ddx, ddz), dx = ddx / l, dz = ddz / l; let prev = null;
     for (let i = 0; i < n; i++) {
       const at = pylon(x0 + dx * i * 26, z0 + dz * i * 26, dx, dz);
@@ -1336,7 +1344,7 @@ function updateViz(dt, now) {
   }
   const W = V.w, H = V.h, t = now / 1000, sc = V.scene, E = V.grow, G = V.grow * V.maxO, fa = Math.max(0, V.fade);
   camSetup(W, H, t); dayCycle(t);
-  { const P = Math.max(2, Math.round(H / 140)); if (P !== ZX.P) { ZX.P = P; ZX.pat.clear(); } ZX.rows = Math.ceil(H / P); }
+  { const P = Math.max(2, Math.round(H / 110)); if (P !== ZX.P) { ZX.P = P; ZX.pat.clear(); } ZX.rows = Math.ceil(H / P); }
   const Pz = ZX.P;
   const C = CAM, rgb = c => `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
   // cielo (sfumato verso l'orizzonte nebbioso), stelle, sole velato o luna, bosco lontano, ruota panoramica
@@ -1390,7 +1398,7 @@ function updateViz(dt, now) {
   for (const it of items) {
     if (it.t === 0) {   // muro: esterno illuminato con finestre e muschio, interno buio
       const w = it.w, n = [w.nx, 0, w.nz];
-      pixPoly(g, it.pr, zx(colA(it.out ? [92, 92, 84] : [36, 37, 34], it.z, it.out ? shade(n) : 0.6)));
+      pixPoly(g, it.pr, zx(colA(it.out ? w.rgb : [36, 37, 34], it.z, it.out ? shade(n) : 0.6)));
       g.fillStyle = zx(colA([66, 60, 54], it.z, 0.9)); g.beginPath();
       for (const [i, du, hh, dz] of w.rebar) {       // ferri d'armatura che spuntano dai crolli
         const u = i / w.K * w.len, y = topAt(w, u, E), a = prj(...wp(w, u, y, 0)), b = prj(...wp(w, u + du, y + hh, dz));
@@ -1404,11 +1412,17 @@ function updateViz(dt, now) {
       for (const [u, wd, a] of w.stain) {              // colature di ruggine e sporco dall'alto
         const y0 = topAt(w, u, E), y1 = y0 * (0.15 + a * 0.5);
         pixPoly(g, [[u, y0], [u + wd, y0], [u + wd * 0.6, y1], [u + wd * 0.4, y1]].map(([uu, y]) => prj(...wp(w, Math.min(uu, w.len), y, 0.01))),
-          zx(colA(a > 0.6 ? [70, 40, 28] : [14, 16, 14], it.z), 0.25 + a * 0.3));
+          zx(colA(a > 0.6 && !w.rows.length ? [70, 40, 28] : [14, 16, 14], it.z), 0.25 + a * 0.3));
       }
-      for (const [u0, u1, v0, v1] of w.win) {
+      const winSt = zx(colA([7, 9, 8], it.z));
+      if (w.rows.length && 1.5 * C.f / it.z < 2 * Pz) {   // lontano: ogni piano diventa una fila retinata di finestre
+        for (const [v0, v1] of w.rows) for (let u = 1; u < w.len - 1; u += 10.4) {
+          const u1 = Math.min(w.len - 1, u + 10.4); if (v1 > topAt(w, (u + u1) / 2, E) - 0.3) continue;
+          pixPoly(g, [[u, v0], [u1, v0], [u1, v1], [u, v1]].map(([uu, v]) => prj(...wp(w, uu, v, 0.02))), zx(colA([7, 9, 8], it.z), 0.6));
+        }
+      } else for (const [u0, u1, v0, v1] of w.win) {
         if (v1 > topAt(w, (u0 + u1) / 2, E) - 0.3) continue;
-        pixPoly(g, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(([u, v]) => prj(...wp(w, u, v, 0.02))), zx(colA([7, 9, 8], it.z)));
+        pixPoly(g, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(([u, v]) => prj(...wp(w, u, v, 0.02))), winSt);
       }
       for (const [u, v, r, th] of w.moss) {
         const a = clamp((E - th) * 2.5) * 0.85 * fa; if (a <= 0.02 || v > topAt(w, u, E)) continue;
