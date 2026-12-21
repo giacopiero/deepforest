@@ -98,7 +98,7 @@
       box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 3px 0 #0a0a0c}
   .tv .scr{position:relative;width:100%;height:100%;overflow:hidden;background:#000;border-radius:18px / 24px;
       box-shadow:inset 0 0 0 2px #0a0a0c}
-  .tv canvas{display:block;width:100%;height:100%}
+  .tv canvas{display:block;width:100%;height:100%;filter:blur(1.6px) saturate(.8) contrast(1.1) brightness(1.05)}   /* immagine morbida da vecchio televisore */
   .tv .scr::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
       background:linear-gradient(135deg,rgba(255,255,255,.09),transparent 35%);box-shadow:inset 0 0 22px rgba(0,0,0,.85)}
   .tv .osd{position:absolute;top:9px;left:14px;z-index:1;font:700 12px var(--f-osd);letter-spacing:1px;color:#fff;
@@ -1052,6 +1052,21 @@ function buildScene() {   // la centrale: sempre la stessa (seme fisso)
   wall(10, 3.5, 0, -1, 15.5, 30, 2.5);
   wall(10, -12, -1, 0, 22, 30, 3.5, u => u > 11 ? 30 - (u - 11) * 1.6 + R() * 3 : 99);
   wall(-12, -12, 0, 1, 15.5, 30, 3.5, u => u < 9 ? 12.4 + u * 1.9 + R() * 2 : 99);
+  // condomini di Pripyat sullo sfondo: blocchi a pannelli con le file di finestre
+  const boxes = [];
+  function block(ox, oz, ang, len, dep, h) {
+    const a = [Math.cos(ang), Math.sin(ang)], q = [-a[1], a[0]];
+    const c = [[ox, oz], [ox + a[0] * len, oz + a[1] * len]]; c.push([c[1][0] - q[0] * dep, c[1][1] - q[1] * dep], [ox - q[0] * dep, oz - q[1] * dep]);
+    wall(c[0][0], c[0][1], a[0], a[1], len, h, 0.6); wall(c[1][0], c[1][1], -q[0], -q[1], dep, h, 0.6);
+    wall(c[2][0], c[2][1], -a[0], -a[1], len, h, 0.6); wall(c[3][0], c[3][1], q[0], q[1], dep, h, 0.6);
+    const y = h - 0.5;
+    for (let i = 0; i < 3; i++) { const k0 = i / 3, k1 = (i + 1) / 3, P = (k, m) => [c[0][0] + a[0] * len * k - q[0] * dep * m, y, c[0][1] + a[1] * len * k - q[1] * dep * m];
+      panels.push({c:[P(k0, 0), P(k1, 0), P(k1, 1), P(k0, 1)], hole:false, th:0.75 + R() * 0.3, mz:R() * 0.5}); }
+    boxes.push(c);
+  }
+  block(-112, -14, -0.5, 38, 10, 32);
+  block(-92, -62, -0.5, 30, 10, 42);
+  block(52, -70, -0.5, 34, 10, 30);
   // tetti a pannelli: alcuni già sfondati, altri cadranno quando il bosco cresce
   for (let i = 0; i < 10; i++) for (let j = 0; j < 2; j++) {
     const x0 = -34 + i * 5, z0 = 4 + j * 5;
@@ -1120,7 +1135,7 @@ function buildScene() {   // la centrale: sempre la stessa (seme fisso)
   }
   // sagoma del bosco lontano e della ruota panoramica (sfondo, si sposta un po' con la camera)
   const far = []; for (let i = 0; i <= 80; i++) far.push(0.1 + R() * 0.08 + (R() < 0.1 ? R() * 0.08 : 0));
-  return {walls, panels, solids, lines, far, chim:[cx, H, cz]};
+  return {walls, panels, solids, lines, boxes, far, chim:[cx, H, cz]};
 }
 function topAt(w, u, E) {   // altezza del muro nel punto u, con i crolli già avvenuti
   const x = clamp(u / w.len) * w.K, i = Math.min(w.K - 1, Math.floor(x)), f = x - i;
@@ -1128,6 +1143,7 @@ function topAt(w, u, E) {   // altezza del muro nel punto u, con i crolli già a
   return h(i) * (1 - f) + h(i + 1) * f;
 }
 const wp = (w, u, v, off) => [w.ox + w.dx * u + w.nx * off, v, w.oz + w.dz * u + w.nz * off];
+function inQuad(c, x, z) { let s = 0; for (let i = 0; i < 4; i++) { const a = c[i], b = c[(i + 1) % 4], cr = (b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0]); s += cr > 0 ? 1 : -1; } return Math.abs(s) === 4; }
 function buildVeg(sc, gen) {   // la vegetazione: nuova a ogni ciclo
   const R = vRand(gen * 7919 + 3), segs = [], MAX = 4400;
   const leaf = s => ({s, c:Math.floor(R() * 3), ph:R() * 6.28});
@@ -1182,7 +1198,7 @@ function buildVeg(sc, gen) {   // la vegetazione: nuova a ogni ciclo
   for (let k = 0; k < 3; k++) tree(-33 + R() * 8, 0, 9 + R() * 4, 1.1 + R() * 0.5, 1 + R() * 3, 6);          // dal crollo
   for (let k = 0; k < 2; k++) tree(-11 + R() * 8, 0, -16 - R() * 4, 1.2 + R() * 0.5, 1 + R() * 3, 6);
   for (let k = 0; k < 10; k++) {                                                                              // attorno
-    let x, z; do { x = -70 + R() * 120; z = -60 + R() * 90; } while (x > -38 && x < 20 && z > -16 && z < 18);
+    let x, z; do { x = -70 + R() * 120; z = -60 + R() * 90; } while ((x > -38 && x < 20 && z > -16 && z < 18) || sc.boxes.some(b => inQuad(b, x, z)));
     tree(x, 0, z, 1 + R() * 0.7, R() * 6, 6);
   }
   for (let k = 0; k < 2; k++) tree(-30 + R() * 50, 0, 24 + R() * 10, 1.3 + R() * 0.5, R() * 3, 6);         // in primo piano
@@ -1320,7 +1336,7 @@ function updateViz(dt, now) {
   }
   const W = V.w, H = V.h, t = now / 1000, sc = V.scene, E = V.grow, G = V.grow * V.maxO, fa = Math.max(0, V.fade);
   camSetup(W, H, t); dayCycle(t);
-  { const P = Math.max(2, Math.round(H / 110)); if (P !== ZX.P) { ZX.P = P; ZX.pat.clear(); } ZX.rows = Math.ceil(H / P); }
+  { const P = Math.max(2, Math.round(H / 140)); if (P !== ZX.P) { ZX.P = P; ZX.pat.clear(); } ZX.rows = Math.ceil(H / P); }
   const Pz = ZX.P;
   const C = CAM, rgb = c => `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
   // cielo (sfumato verso l'orizzonte nebbioso), stelle, sole velato o luna, bosco lontano, ruota panoramica
