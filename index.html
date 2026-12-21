@@ -990,9 +990,9 @@ const V = {cv:null, g:null, w:0, h:0, bass:0, mid:0, high:0, slowB:0, flash:0, g
 function vRand(sd) { let a = (sd * 2654435761) >>> 0 || 1; return () => { a ^= a << 13; a >>>= 0; a ^= a >> 17; a ^= a << 5; a >>>= 0; return a / 4294967296; }; }
 const CAM = {};
 function camSetup(W, H, t) {
-  const yaw = 0.5 + Math.sin(t * 0.045) * 0.3, pitch = 0.3 + Math.sin(t * 0.031) * 0.05;
+  const yaw = 0.5 + Math.sin(t * 0.045) * 0.3, pitch = 0.17 + Math.sin(t * 0.031) * 0.04;
   const c = {yaw, cy:Math.cos(yaw), sy:Math.sin(yaw), cp:Math.cos(pitch), sp:Math.sin(pitch),
-    tx:-6, ty:22 + Math.sin(t * 0.07) * 0.5, tz:-2, d:86 - V.bass * 3.5, f:Math.min(H * 1.5, W * 0.85), cx:W * 0.5, cyS:H * 0.56};
+    tx:-6, ty:22 + Math.sin(t * 0.07) * 0.5, tz:-2, d:86 - V.bass * 3.5, f:Math.min(H * 1.5, W * 0.85), cx:W * 0.5, cyS:H * 0.62};
   c.cam = [c.tx + c.d * c.cp * c.sy, c.ty + c.d * c.sp, c.tz + c.d * c.cp * c.cy];   // posizione della camera nel mondo
   Object.assign(CAM, c);
 }
@@ -1007,10 +1007,10 @@ const mix = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k);
 function dayCycle(t) {
   const ph = ((t / DAYLEN) + 0.15) % 1, el = Math.sin(ph * 6.283);            // altezza del sole: >0 giorno, <0 notte
   const day = clamp(el * 2.2 + 0.45), dusk = Math.exp(-((el / 0.22) ** 2));
-  let fog = mix([40, 52, 58], [150, 158, 148], day);
-  fog = mix(fog, [186, 118, 80], dusk * 0.3);                                  // alba e tramonto aranciati
+  let fog = mix([40, 52, 58], [150, 176, 192], day);
+  fog = mix(fog, [200, 112, 64], dusk * 0.42);                                  // alba e tramonto aranciati
   FOG[0] = fog[0]; FOG[1] = fog[1]; FOG[2] = fog[2];
-  SKY.top = mix(mix([10, 16, 26], [92, 114, 126], day), [70, 60, 80], dusk * 0.3);
+  SKY.top = mix(mix([10, 16, 26], [92, 114, 126], day), [84, 44, 104], dusk * 0.45);
   SKY.amb = 0.88 + 0.82 * day + 0.2 * dusk; SKY.day = day; SKY.dusk = dusk; SKY.el = el; SKY.ph = ph;
   // luce: il sole attraversa il cielo di giorno, la luna di notte
   const a = (el >= 0 ? ph * 2 : ph * 2 - 1) * Math.PI, h = Math.max(0.25, Math.abs(Math.sin(a)));
@@ -1266,7 +1266,7 @@ function zxPair(c) {
   let r = ZX.pair.get(key); if (r) return r;
   const mx = Math.max(c[0], c[1], c[2]), mn = Math.min(c[0], c[1], c[2]), ch = mx - mn;
   let ramp = ZXR.grey;
-  if (mx > 0 && ch / mx > 0.17) {
+  if (mx > 0 && ch / mx > 0.24) {
     let h = mx === c[0] ? ((c[1] - c[2]) / ch) % 6 : mx === c[1] ? (c[2] - c[0]) / ch + 2 : (c[0] - c[1]) / ch + 4;
     h = (h * 60 + 360) % 360;
     ramp = h < 25 || h >= 330 ? ZXR.red : h < 70 ? ZXR.yel : h < 160 ? ZXR.grn : h < 205 ? ZXR.cyn : h < 260 ? ZXR.blu : ZXR.mag;
@@ -1350,7 +1350,7 @@ function updateViz(dt, now) {
   // cielo (sfumato verso l'orizzonte nebbioso), stelle, sole velato o luna, bosco lontano, ruota panoramica
   const hz = prj(C.tx - C.sy * 400, 0, C.tz - C.cy * 400)[1], sh = -C.yaw * W * 0.35;
   g.globalAlpha = 1;
-  pixRows(g, 0, hz + Pz, k => zx(mix(SKY.top, FOG, k)));                          // cielo a fasce retinate
+  pixRows(g, 0, hz + Pz, k => zx(mix(SKY.top, FOG, k * k * k)));                          // cielo a fasce retinate
   const night = 1 - SKY.day;
   if (night > 0.05) for (const [x, y, r, p] of V.stars) if (y < hz) {              // stelle: un pixel grosso che si accende e spegne
     const a = night * (0.35 + 0.3 * Math.sin(t * 1.3 + p)); if (a < 0.3) continue;
@@ -1360,14 +1360,14 @@ function updateViz(dt, now) {
     pixDisc(g, bx, by, rr * 3.2, zx(c, up ? 0.15 : 0.08)); pixDisc(g, bx, by, rr * 1.8, zx(c, up ? 0.3 : 0.15));
     pixDisc(g, bx, by, rr, zx(mix(SKY.top, c, up ? 0.9 : 0.75))); }
   { const pts = [[-W, hz + Pz]]; sc.far.forEach((v, i) => pts.push([((i / 80) * W * 1.4 + sh) % (W * 1.4) - W * 0.2, hz - v * H * 0.5])); pts.push([2 * W, hz + Pz]);
-    pts.sort((a, b) => a[0] - b[0]); pixPoly(g, [[-W, hz + Pz], ...pts.slice(1, -1), [2 * W, hz + Pz]], zx(colA([26, 34, 31], 999))); }
+    pts.sort((a, b) => a[0] - b[0]); pixPoly(g, [[-W, hz + Pz], ...pts.slice(1, -1), [2 * W, hz + Pz]], zx(mix(FOG, mix([8, 22, 10], [44, 84, 40], SKY.day), 0.5))); }   // bosco lontano
   { const wx = W * 0.95 + sh * 0.5, wy = hz - H * 0.2, wr = H * 0.15;                // ruota panoramica di Pripyat
     g.fillStyle = zx(colA([30, 38, 36], 150)); g.beginPath();
     for (let i = 0; i < 24; i++) { const a0 = i / 24 * 6.283, a1 = (i + 1) / 24 * 6.283; pixSeg(g, wx + Math.cos(a0) * wr, wy + Math.sin(a0) * wr, wx + Math.cos(a1) * wr, wy + Math.sin(a1) * wr); }
     for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283 + t * 0.01; pixSeg(g, wx, wy, wx + Math.cos(a) * wr, wy + Math.sin(a) * wr); }
     pixSeg(g, wx - wr * 0.45, hz, wx, wy); pixSeg(g, wx, wy, wx + wr * 0.45, hz); g.fill(); }
-  { const g0 = colA([40, 52, 40], 999), g1 = mix([12, 16, 13], [62, 72, 54], SKY.day);
-    pixRows(g, hz + Pz, H + Pz, k => zx(mix(g0, g1, k))); }
+  { const g1 = mix([10, 18, 12], [58, 92, 44], SKY.day), g0 = mix(g1, FOG, 0.25), g2 = mix(g1, [0, 0, 0], 0.35);   // terreno verde fino all'orizzonte
+    pixRows(g, hz + Pz, H + Pz, k => zx(mix(g0, g2, k))); }
   // elementi 3D da ordinare per distanza
   const items = [];
   for (const w of sc.walls) {
